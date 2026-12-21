@@ -28,7 +28,8 @@ class PgVectorStore:
         options = conninfo_to_dict(self.dsn)
         if self.remote and options.get('sslmode') not in ('verify-ca', 'verify-full'):
             options['sslmode'] = 'require'
-        with psycopg.connect(**options, prepare_threshold=None, connect_timeout=10) as conn:
+        options.setdefault('connect_timeout', '10')
+        with psycopg.connect(**options, prepare_threshold=None) as conn:
             conn.execute("SET LOCAL statement_timeout = '30s'")
             # Supabase commonly installs vector under extensions, Neon under public.
             schema = conn.execute("""SELECT n.nspname FROM pg_extension e JOIN pg_namespace n

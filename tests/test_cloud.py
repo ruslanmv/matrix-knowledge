@@ -1,4 +1,5 @@
 import os
+import importlib.util
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,28 @@ class Selection(unittest.TestCase):
             os.environ['MK_VECTOR_PROVIDER'] = 'typo'
             with self.assertRaises(ValueError):
                 provider()
+
+    @unittest.skipUnless(importlib.util.find_spec("psycopg"), "requires pgvector extra")
+    def test_managed_postgres_tls(self):
+        for key in ('neon', 'supabase'):
+            for mode, expected in [('disable', 'require'), ('verify-full', 'verify-full')]:
+                uri = f'postgresql://user:pw@db.test/db?sslmode={mode}&connect_timeout=8'
+                with patch.dict(os.environ, MK_VECTOR_PROVIDER=key, MK_POSTGRES_URL=uri):
+                    with patch('psycopg.connect', side_effect=RuntimeError('offline')) as connect:
+                        with self.assertRaisesRegex(RuntimeError, 'offline'):
+                            make_store(None).health()
+                        self.assertEqual(connect.call_args.kwargs['sslmode'], expected)
+                        self.assertEqual(connect.call_args.kwargs['connect_timeout'], '8')
+
+    def test_reject_insecure_cloud_configuration(self):
+        with patch.dict(os.environ, MK_VECTOR_PROVIDER='zilliz',
+                        MILVUS_URL='http://db.test', MILVUS_TOKEN='secret'):
+            with self.assertRaises(ValueError):
+                make_store(None)
+        with patch.dict(os.environ, MK_VECTOR_PROVIDER='qdrant',
+                        QDRANT_URL='https://user:secret@db.test'):
+            with self.assertRaises(ValueError):
+                make_store(None)
 
     def test_postgres_aliases(self):
         for key in ('neon', 'supabase'):

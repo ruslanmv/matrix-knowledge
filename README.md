@@ -5,6 +5,10 @@ Build searchable knowledge bases from GitHub and websites. Test whether a real q
 
 Python 3.11+ · SQLite FTS5 · Apache 2.0
 
+## Hosted vector databases
+
+[Setup and switching guide](docs/cloud-providers.md) for Qdrant Cloud, Zilliz Cloud (Milvus), Neon and Supabase (pgvector). Set `MK_VECTOR_PROVIDER` to `qdrant`, `zilliz`, `neon` or `supabase`. Install PostgreSQL support with `python -m pip install '.[pgvector]'`. SQLite remains the local default and stores the original documents in every mode.
+
 ## Start locally
 
 Run from the checkout in a virtual environment. The example uses two short local documents and needs no model or API keys.
@@ -115,6 +119,6 @@ matrix-knowledge build demo
 matrix-knowledge search demo "package setup"
 ```
 
-Use QDRANT_API_KEY for secured Qdrant and OLLABRIDGE_API_KEY for the embedding and vision providers. Both model endpoints share that credential, so only configure trusted endpoints with the same authentication boundary. An OpenAI-compatible embeddings endpoint also works. Set the same environment for build, search and serve. Unset QDRANT_URL for local keyword mode.
+Use QDRANT_API_KEY for secured Qdrant and OLLABRIDGE_API_KEY for the embedding and vision providers. Both model endpoints share that credential, so only configure trusted endpoints with the same authentication boundary. An OpenAI-compatible embeddings endpoint also works. Set the same environment for build, search and serve. Set MK_VECTOR_PROVIDER=sqlite for local keyword mode.
 
-All indexed chunks and queries go to the embedding endpoint. Vectors and row IDs go to Qdrant. SQLite retains the authoritative text, revision history and active collection pointer. Search fuses keyword and semantic ranks. Each vector build re-embeds the full snapshot and creates a fresh mk_ collection. The pointer changes only on local commit. Failed or previous collections can remain on the server. Review and remove obsolete collections manually after checking active pointers in vector_state and backups. Budget for extra storage and embedding costs. No distributed transaction or automatic garbage collection is provided.
+All indexed chunks and queries go to the embedding endpoint. Vectors and row IDs go to Qdrant. SQLite retains the authoritative text, revision history and active collection pointer. Search fuses keyword and semantic ranks. Each changed or forced vector build re-embeds the full snapshot and creates a fresh mk_ collection. The pointer changes only on local commit. Failed or previous collections can remain on the server. Review and remove obsolete collections manually after checking active pointers in vector_state and backups. Budget for extra storage and embedding costs. No distributed transaction or automatic garbage collection is provided.

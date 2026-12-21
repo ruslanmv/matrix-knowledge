@@ -14,6 +14,12 @@ MK_TEST_QDRANT_URL=http://127.0.0.1:6333 python -m unittest discover -s tests -p
 docker stop mk-test
 ```
 
+## Cloud adapters in 0.3.0
+
+See [cloud setup](cloud-providers.md). Milvus REST supports Zilliz. Neon and Supabase share the optional psycopg adapter. SQLite and the legacy QDRANT_URL setting remain available. No-change sync reuses matching versions. Changed snapshots still re-embed every chunk. A fingerprint and dimensions supplement the existing SQLite pointer. Manual retirement is limited to known inactive versions.
+
+[Service CI](https://github.com/ruslanmv/matrix-knowledge/actions/runs/50784830237) exercised disposable Qdrant, Milvus and pgvector with deterministic embeddings. No managed account was used. Repeat in staging with actual provider URLs, TLS, restricted credentials, a bounded corpus and approved embeddings. The cloud-stores job documents the disposable test setup. Do not expose service-role keys to clients.
+
 ## Next PR for Claude Code or Codex
 
 Start from ultimate. Implement stable chunk identities and a version manifest in matrix_knowledge/__init__.py and providers.py. Preserve existing CLI behavior and read compatibility for v0.2 databases. Add schema migration tests on a temporary database. Keep integer point IDs mapped to stable keys or update the adapter contract and tests together.
@@ -25,7 +31,7 @@ Start from ultimate. Implement stable chunk identities and a version manifest in
 
 ## Following work in order
 
-1. Reuse unchanged embeddings and captions, stage outside the active write transaction and introduce safe retirement for orphaned indexes. Current builds still send every chunk and can leave old collections.
+1. Reuse unchanged embeddings and captions, stage outside the active write transaction and introduce safe retirement for orphaned indexes. Changed builds still send every chunk and can leave old collections.
 2. Build reviewed retrieval cases for each site, enforce canonical URLs and implement the removal deny list. Run the security checklist before exposing a read-only API.
 3. Validate an approved real embedding endpoint in restricted staging with synthetic input only. Set QDRANT_URL, EMBED_URL and EMBED_MODEL there, use a fresh demo collection, repeat build/search and inspect scores. Record model revision, latency and any errors without tokens. Never inject secrets into pull request workflows.
 4. Implement Matrix Chat integration, scoped gateway routes, monitoring and recovery drills. Keep the existing single-team coordinator private. Qualify Milvus separately with the same tests and rollback plan.

@@ -1,6 +1,7 @@
 """Vector storage contract. Text and publication state stay in SQLite."""
 import os
 from typing import Protocol
+from urllib.parse import urlsplit
 
 
 class VectorStore(Protocol):
@@ -18,7 +19,15 @@ class VectorStore(Protocol):
 class QdrantStore:
     def __init__(self, client):
         self.client = client
-        self.base = os.environ['QDRANT_URL'].rstrip('/') + '/collections/'
+        url = os.environ['QDRANT_URL'].rstrip('/')
+        parsed = urlsplit(url)
+        if (not parsed.hostname or parsed.scheme not in ('http', 'https')
+                or parsed.username is not None or parsed.query or parsed.fragment):
+            raise ValueError('Provide a plain QDRANT_URL with credentials in QDRANT_API_KEY')
+        if parsed.scheme != 'https' and os.getenv('QDRANT_API_KEY') and parsed.hostname not in (
+                '127.0.0.1', 'localhost', '::1'):
+            raise ValueError('Use HTTPS for authenticated remote Qdrant')
+        self.base = url + '/collections/'
 
     def _request(self, method, path, body=None):
         token = os.getenv('QDRANT_API_KEY')

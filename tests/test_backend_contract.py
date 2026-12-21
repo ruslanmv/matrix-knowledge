@@ -33,11 +33,43 @@ class Publication(unittest.TestCase):
         with closing(sqlite3.connect(self.kb.path)) as db:
             return db.execute('SELECT name FROM vector_state').fetchone()[0]
 
+    def test_noop_force_and_retirement(self):
+        rows = [('Page', 'url', 'old'), ('Gone', 'removed', 'obsolete')]
+        old = self.active()
+        self.embed.reset_mock()
+        self.kb.build(rows)
+        self.embed.assert_not_called()
+        self.kb.build(rows, force=True)
+        self.assertNotEqual(old, self.active())
+        self.assertEqual(self.embed.call_count, 2)
+        with self.assertRaises(ValueError):
+            self.kb.retire(self.active())
+        with patch.dict(os.environ, QDRANT_URL='https://other.test'):
+            with self.assertRaises(ValueError):
+                self.kb.retire(old)
+        self.retire.assert_not_called()
+        self.kb.retire(old)
+        self.retire.assert_called_once_with(old)
+        self.assertEqual(len(self.kb.versions()), 1)
+
+    def test_provider_and_revision_change(self):
+        self.embed.reset_mock()
+        with patch.dict(os.environ, MK_VECTOR_PROVIDER='neon',
+                        MK_POSTGRES_URL='postgresql://user:pw@db.test/db'):
+            with self.assertRaisesRegex(ValueError, 'backend'):
+                self.kb.search('old')
+        with patch.dict(os.environ, EMBED_REVISION='new'):
+            with self.assertRaisesRegex(ValueError, 'revision'):
+                self.kb.search('old')
+        self.embed.assert_not_called()
+
     def test_timeout_preserves_previous_snapshot(self):
         previous = self.active()
         self.upsert.side_effect = httpx.ReadTimeout('fixture')
         with self.assertRaises(httpx.ReadTimeout):
             self.kb.build([('Page', 'url', 'changed')])
+        self.retire.assert_called_once()
+        self.assertNotEqual(self.retire.call_args.args[0], previous)
         self.assertEqual(self.active(), previous)
         self.assertTrue(self.kb.lexical('old'))
         self.assertTrue(self.kb.lexical('obsolete'))

@@ -2,6 +2,7 @@
 import hashlib
 import os
 from .providers import Vectors
+from .backends import make_store, provider
 import pathlib
 import re
 import sqlite3
@@ -40,6 +41,9 @@ class Knowledge:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS vector_state(slot PRIMARY KEY,name,model,base);
+                CREATE TABLE IF NOT EXISTS vector_versions(
+                    name TEXT PRIMARY KEY,base TEXT,fingerprint TEXT,dimensions INTEGER,
+                    created DEFAULT CURRENT_TIMESTAMP);
                 CREATE TABLE IF NOT EXISTS revisions(
                     version INTEGER PRIMARY KEY,stamp DEFAULT CURRENT_TIMESTAMP,
                     url,title,digest,body);
@@ -55,15 +59,15 @@ class Knowledge:
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('INSERT OR IGNORE INTO sources VALUES(?,?)',(kind,value))
 
-    def sync(self):
+    def sync(self, *, force=False):
         with closing(sqlite3.connect(self.path)) as db:
             sources = db.execute('SELECT kind,value FROM sources').fetchall()
         if all(kind == "folder" for kind, _ in sources):
-            return self.build(documents(sources, None))
+            return self.build(documents(sources, None), force=force)
         with httpx.Client(timeout=60, headers={'User-Agent':'MatrixKnowledge/0.1'}) as client:
-            return self.build(documents(sources,client))
+            return self.build(documents(sources,client), force=force)
 
-    def build(self, rows):
+    def build(self, rows, *, force=False):
         counts = dict(changed=0, unchanged=0, removed=0)
         seen = set()
         with closing(sqlite3.connect(self.path,timeout=30)) as db, db:
@@ -101,12 +105,35 @@ class Knowledge:
                 db.execute('DELETE FROM files WHERE id=?',(key,))
                 db.execute('INSERT INTO revisions(url) VALUES(?)',(key,))
                 counts['removed'] += 1
-            if os.getenv('QDRANT_URL'):
+            if provider() != 'sqlite':
                 with httpx.Client(timeout=90) as client:
-                    Vectors(client).publish(db)
+                    vectors = Vectors(client)
+                    if force or counts['removed'] or counts['changed'] or not vectors.matches(db):
+                        vectors.publish(db)
             elif counts['removed'] or counts['changed']:
                 db.execute('DELETE FROM vector_state')
         return counts
+
+    def versions(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute("""
+                SELECT name, dimensions, created, name IN (SELECT name FROM vector_state) AS active
+                FROM vector_versions ORDER BY rowid DESC""")]
+
+    def retire(self, name):
+        if not re.fullmatch('mk_[a-f0-9]{32}', name):
+            raise ValueError('Invalid version')
+        with closing(sqlite3.connect(self.path)) as db, db, httpx.Client(timeout=30) as client:
+            db.execute('BEGIN IMMEDIATE')
+            store = make_store(client)
+            row = db.execute("""SELECT name FROM vector_versions WHERE name=? AND base=?
+                              AND name NOT IN (SELECT name FROM vector_state)""",
+                             (name, store.base)).fetchone()
+            if not row:
+                raise ValueError('Cannot retire active, foreign or unknown version')
+            store.retire_version(name)
+            db.execute('DELETE FROM vector_versions WHERE name=?', (name,))
 
     def history(self, url):
         with closing(sqlite3.connect(self.path)) as db:
@@ -115,7 +142,7 @@ class Knowledge:
                 'SELECT * FROM revisions WHERE url=? ORDER BY version DESC',(url,))]
 
     def search(self, question, limit=5):
-        if not os.getenv('QDRANT_URL') or not question.strip():
+        if provider() == 'sqlite' or not question.strip():
             return self.lexical(question,limit)
         with closing(sqlite3.connect(self.path)) as db, httpx.Client(timeout=90) as client:
             db.row_factory = sqlite3.Row

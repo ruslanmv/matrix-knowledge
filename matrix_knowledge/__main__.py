@@ -10,10 +10,14 @@ from . import Knowledge
 def main():
     parser = argparse.ArgumentParser(prog='matrix-knowledge')
     subs = parser.add_subparsers(dest='command',required=True)
-    for cmd in ('create','add','build','sync','search','check','history','serve'):
+    for cmd in ('create','add','build','sync','search','check','history','serve','versions','retire'):
         sub = subs.add_parser(cmd)
         sub.add_argument('collection')
-        if cmd=='add':
+        if cmd=='retire':
+            sub.add_argument('version')
+        elif cmd in ('build','sync'):
+            sub.add_argument('--force',action='store_true',help='Recreate missing or stale remote vectors')
+        elif cmd=='add':
             sub.add_argument('kind',choices=['github','website','folder','page'])
             sub.add_argument('value')
         elif cmd=='search':
@@ -39,7 +43,11 @@ def main():
     elif args.command=='add':
         kb.add(args.kind,args.value)
     elif args.command in ('build','sync'):
-        print(json.dumps(kb.sync()))
+        print(json.dumps(kb.sync(force=args.force)))
+    elif args.command=='versions':
+        print(json.dumps(kb.versions(),indent=2))
+    elif args.command=='retire':
+        kb.retire(args.version)
     elif args.command=='history':
         print(json.dumps(kb.history(args.url),indent=2,ensure_ascii=False))
     elif args.command=='serve':

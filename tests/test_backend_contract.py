@@ -23,6 +23,7 @@ class Publication(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, QDRANT_URL='https://q.test',
                                      EMBED_URL='https://embed.test', EMBED_MODEL='fixture'))
         self.enterContext(patch.object(QdrantStore, 'create_version'))
+        self.retire = self.enterContext(patch.object(QdrantStore, 'retire_version'))
         self.upsert = self.enterContext(patch.object(QdrantStore, 'upsert'))
         self.embed = self.enterContext(patch.object(Embeddings, 'embed', return_value=[1., 0.]))
         self.enterContext(patch('httpx.Client', autospec=True))

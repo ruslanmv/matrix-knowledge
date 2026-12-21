@@ -34,3 +34,38 @@ jobs:
       - run: python -m unittest discover -s tests -p test_backend_contract.py -v
         env:
           MK_TEST_QDRANT_URL: http://127.0.0.1:6333
+  cloud-stores:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: local_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start isolated Milvus
+        run: |
+          printf 'listen-client-urls: http://0.0.0.0:2379\nadvertise-client-urls: http://127.0.0.1:2379\n' > embedEtcd.yaml
+          docker run -d --name milvus -p 127.0.0.1:19530:19530 -p 127.0.0.1:9091:9091 \
+            -e ETCD_USE_EMBED=true -e ETCD_DATA_DIR=/var/lib/milvus/etcd \
+            -e ETCD_CONFIG_PATH=/milvus/configs/embedEtcd.yaml -e COMMON_STORAGETYPE=local \
+            -v "$PWD/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro" \
+            milvusdb/milvus:v2.5.10 milvus run standalone
+      - run: python -m pip install '.[pgvector]'
+      - name: Exercise standalone PostgreSQL and Milvus
+        env:
+          MK_TEST_POSTGRES_URL: postgresql://postgres:local_fixture@127.0.0.1:5432/postgres
+          MK_TEST_MILVUS_URL: http://127.0.0.1:19530
+        run: |
+          psql "$MK_TEST_POSTGRES_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION vector WITH SCHEMA extensions;'
+          curl --retry 30 --retry-delay 3 --retry-all-errors -fsS http://127.0.0.1:9091/healthz
+          python -m unittest discover -s tests -p test_cloud.py -v
+      - if: failure()
+        run: docker logs --tail 50 milvus

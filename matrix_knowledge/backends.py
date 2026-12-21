@@ -53,3 +53,26 @@ class QdrantStore:
 
     def retire_version(self, name):
         self._request('DELETE', name)
+
+
+def provider():
+    """Only legacy QDRANT_URL implicitly enables an external backend."""
+    value = os.getenv('MK_VECTOR_PROVIDER', '').strip().lower()
+    if not value:
+        return 'qdrant' if os.getenv('QDRANT_URL') else 'sqlite'
+    if value not in ('sqlite', 'qdrant', 'milvus', 'zilliz', 'neon', 'supabase', 'pgvector'):
+        raise ValueError('Unknown MK_VECTOR_PROVIDER')
+    return value
+
+
+def make_store(client):
+    selected = provider()
+    if selected == 'qdrant':
+        return QdrantStore(client)
+    if selected in ('milvus', 'zilliz'):
+        from .milvus import MilvusStore
+        return MilvusStore(client, cloud=selected == 'zilliz')
+    if selected in ('neon', 'supabase', 'pgvector'):
+        from .postgres import PgVectorStore
+        return PgVectorStore(selected)
+    raise ValueError('Select a vector provider first')

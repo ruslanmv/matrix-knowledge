@@ -2,7 +2,9 @@
 import base64
 import os
 import uuid
-from .backends import QdrantStore, VectorStore
+import hashlib
+import logging
+from .backends import make_store, VectorStore
 
 
 import httpx
@@ -55,13 +57,36 @@ class Vectors:
     """Publish a version inside the caller's SQLite transaction."""
 
     def __init__(self, client, store: VectorStore | None = None, embeddings=None):
-        self.store = store if store is not None else QdrantStore(client)
+        self.store = store if store is not None else make_store(client)
         self.embeddings = embeddings if embeddings is not None else Embeddings(client)
         self.model = self.embeddings.model
         self.base = self.store.base
 
+        fingerprint = [getattr(self.embeddings, 'endpoint', ''), self.model,
+                       os.getenv('EMBED_REVISION', ''), 'title-body-v1']
+        self.fingerprint = hashlib.sha256(repr(fingerprint).encode()).hexdigest()
+
+    def matches(self, db):
+        row = db.execute('SELECT name,model,base FROM vector_state WHERE slot=1').fetchone()
+        if not row or tuple(row[1:]) != (self.model, self.base):
+            return False
+        stored = db.execute('SELECT fingerprint FROM vector_versions WHERE name=?', (row[0],)).fetchone()
+        return stored is not None and stored[0] == self.fingerprint
+
     def publish(self, db):
         name = 'mk_'+uuid.uuid4().hex
+        created = []
+        try:
+            self._write(db, name, created)
+        except Exception:
+            if created:
+                try:
+                    self.store.retire_version(name)
+                except Exception:
+                    logging.warning('Could not remove incomplete version %s', name)
+            raise
+
+    def _write(self, db, name, created):
         batch = []
         size = None
         for rowid,title,body in db.execute('SELECT rowid,title,body FROM chunks'):
@@ -71,6 +96,7 @@ class Vectors:
                 if not size:
                     raise ValueError('Empty embedding')
                 self.store.create_version(name, size)
+                created.append(name)
             if not size or len(vector)!=size:
                 raise ValueError('Invalid embedding dimension')
             batch.append(dict(id=rowid,vector=vector))
@@ -79,13 +105,22 @@ class Vectors:
                 batch = []
         if batch:
             self.store.upsert(name, batch)
+        db.execute('INSERT INTO vector_versions(name,base,fingerprint,dimensions) VALUES(?,?,?,?)',
+                   (name,self.base,self.fingerprint,size))
         db.execute('REPLACE INTO vector_state VALUES(1,?,?,?)',(name,self.model,self.base))
 
     def search(self, db, question, limit):
         active = db.execute('SELECT name,model,base FROM vector_state').fetchone()
         if not active or tuple(active[1:])!=(self.model,self.base):
-            raise ValueError('Build with this Qdrant endpoint and model first')
-        ids = self.store.query(active[0], self.embeddings.embed(question), limit*4)
+            raise ValueError('Build with this vector backend and model first')
+        meta = db.execute('SELECT fingerprint,dimensions FROM vector_versions WHERE name=?',
+                          (active[0],)).fetchone()
+        if meta and meta[0] != self.fingerprint:
+            raise ValueError('Embedding endpoint or revision changed. Rebuild first.')
+        vector = self.embeddings.embed(question)
+        if meta and len(vector) != meta[1]:
+            raise ValueError('Query embedding dimension mismatch')
+        ids = self.store.query(active[0], vector, limit*4)
         hits = {}
         for point_id in ids:
             row = db.execute('SELECT id,title,url,body FROM chunks WHERE rowid=?',

@@ -1,0 +1,4 @@
+[
+  {"question":"How do I install Matrix CLI?", "source":"install.md", "top":1},
+  {"question":"Discover MCP servers", "source":"search.md", "top":1}
+]

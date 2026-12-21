@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "matrix-knowledge"
+version = "0.2.0"
+description = "Build and test searchable knowledge bases from GitHub and websites"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+dependencies = ["httpx>=0.27,<1", "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2,<3"]
+
+[project.scripts]
+matrix-knowledge = "matrix_knowledge.__main__:main"
+
+[tool.setuptools]
+packages = ["matrix_knowledge"]

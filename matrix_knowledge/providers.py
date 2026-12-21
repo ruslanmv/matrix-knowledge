@@ -2,6 +2,7 @@
 import base64
 import os
 import uuid
+from .backends import QdrantStore, VectorStore
 
 
 import httpx
@@ -37,11 +38,9 @@ def describe(client, image, model):
     return caption[:2000]
 
 
-class Vectors:
-    """Each successful rebuild publishes a fresh collection through a local pointer."""
+class Embeddings:
     def __init__(self, client):
         self.client = client
-        self.base = os.environ['QDRANT_URL'].rstrip('/')+'/collections/'
         self.model = os.environ['EMBED_MODEL']
         self.endpoint = os.environ['EMBED_URL']
 
@@ -51,42 +50,46 @@ class Vectors:
         response = bridge(self.client,self.endpoint,payload)
         return response['embedding'] if ollama else response['data'][0]['embedding']
 
-    def request(self, method, path, body):
-        token = os.getenv('QDRANT_API_KEY')
-        response = self.client.request(method,self.base+path,json=body,
-                                       headers={'api-key':token} if token else {})
-        response.raise_for_status()
-        return response.json()['result']
+
+class Vectors:
+    """Publish a version inside the caller's SQLite transaction."""
+
+    def __init__(self, client, store: VectorStore | None = None, embeddings=None):
+        self.store = store if store is not None else QdrantStore(client)
+        self.embeddings = embeddings if embeddings is not None else Embeddings(client)
+        self.model = self.embeddings.model
+        self.base = self.store.base
 
     def publish(self, db):
         name = 'mk_'+uuid.uuid4().hex
         batch = []
         size = None
         for rowid,title,body in db.execute('SELECT rowid,title,body FROM chunks'):
-            vector = self.embed(title+'\n'+body)
+            vector = self.embeddings.embed(title+'\n'+body)
             if size is None:
                 size = len(vector)
-                self.request('PUT',name,dict(vectors=dict(size=size,distance='Cosine')))
+                if not size:
+                    raise ValueError('Empty embedding')
+                self.store.create_version(name, size)
             if not size or len(vector)!=size:
                 raise ValueError('Invalid embedding dimension')
             batch.append(dict(id=rowid,vector=vector))
             if len(batch)==64:
-                self.request('PUT',name+'/points?wait=true',dict(points=batch))
+                self.store.upsert(name, batch)
                 batch = []
         if batch:
-            self.request('PUT',name+'/points?wait=true',dict(points=batch))
+            self.store.upsert(name, batch)
         db.execute('REPLACE INTO vector_state VALUES(1,?,?,?)',(name,self.model,self.base))
 
     def search(self, db, question, limit):
         active = db.execute('SELECT name,model,base FROM vector_state').fetchone()
         if not active or tuple(active[1:])!=(self.model,self.base):
             raise ValueError('Build with this Qdrant endpoint and model first')
-        result = self.request('POST',active[0]+'/points/query',
-                              dict(query=self.embed(question),limit=limit*4,with_payload=False))
+        ids = self.store.query(active[0], self.embeddings.embed(question), limit*4)
         hits = {}
-        for point in result['points']:
+        for point_id in ids:
             row = db.execute('SELECT id,title,url,body FROM chunks WHERE rowid=?',
-                             (point['id'],)).fetchone()
+                             (point_id,)).fetchone()
             if row:
                 hits.setdefault(row['id'],dict(row))
         return list(hits.values())[:limit]

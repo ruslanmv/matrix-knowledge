@@ -1,5 +1,6 @@
 # Matrix Knowledge
 
+**Production track** · [Implementation handoff](docs/handoff.md) · [Roadmap and release gates](docs/production-plan.md) · [Contributor checks](AGENTS.md)
 Build searchable knowledge bases from GitHub and websites. Test whether a real question still finds the right source after your documentation changes.
 
 Python 3.11+ · SQLite FTS5 · Apache 2.0

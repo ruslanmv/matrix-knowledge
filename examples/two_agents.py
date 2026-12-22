@@ -1,9 +1,19 @@
 """Supervisor demo. Pass only each short-lived token to its respective worker."""
 import os
+import time
 import httpx
 
 base = os.getenv('MK_SERVER','http://127.0.0.1:8765')
 admin = {'Authorization':'Bearer '+os.environ['MK_ADMIN_TOKEN']}
+
+for _ in range(40):
+    try:
+        httpx.get(base+'/health',timeout=5,trust_env=base!='http://127.0.0.1:8765').raise_for_status()
+        break
+    except httpx.HTTPError:
+        time.sleep(0.5)
+else:
+    raise SystemExit('No coordinator at '+base+'. Start it with: matrix-knowledge serve demo')
 
 
 def call(path, auth, data=None, method='POST'):

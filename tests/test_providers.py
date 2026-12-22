@@ -62,3 +62,10 @@ class ProviderTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.kb.build([('Weather','url','changed')])
             self.assertEqual(self.kb.search('weather')[0]['body'],'rainfall')
+
+    @patch.dict(os.environ,QDRANT_URL='https://q.test')
+    def test_incomplete_vector_settings_are_explained(self):
+        for name in ('EMBED_URL','EMBED_MODEL'):
+            os.environ.pop(name,None)
+        with self.assertRaisesRegex(ValueError,'EMBED_URL and EMBED_MODEL'):
+            self.kb.search('rainfall')

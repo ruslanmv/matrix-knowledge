@@ -4,15 +4,45 @@ permissions:
   contents: read
 jobs:
   test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.14"]
+        include:
+          - {os: ubuntu-latest, python-version: "3.12"}
+          - {os: ubuntu-latest, python-version: "3.13"}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install ".[dev]"
+      - run: ruff check .
+      - run: python -m unittest discover -s tests -v
+      - name: Quick start from the README
+        run: |
+          matrix-knowledge create demo
+          matrix-knowledge add demo folder examples
+          matrix-knowledge build demo --strict
+          matrix-knowledge check demo examples/questions.json
+  package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install .
-      - run: python -m unittest discover -s tests -v
-      - run: |
+      - run: pip install build
+      - run: python -m build
+      - name: Keyword search works without the server extra
+        run: |
+          pip install dist/*.whl
+          matrix-knowledge --version
           matrix-knowledge create demo
           matrix-knowledge add demo folder examples
           matrix-knowledge build demo

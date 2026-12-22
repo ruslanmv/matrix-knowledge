@@ -4,9 +4,6 @@ import os
 import uuid
 
 
-import httpx
-
-
 def bridge(client, url, payload):
     token = os.getenv('OLLABRIDGE_API_KEY')
     headers = {'Authorization': 'Bearer '+token} if token else {}
@@ -40,6 +37,10 @@ def describe(client, image, model):
 class Vectors:
     """Each successful rebuild publishes a fresh collection through a local pointer."""
     def __init__(self, client):
+        missing = [name for name in ('EMBED_URL','EMBED_MODEL') if not os.getenv(name)]
+        if missing:
+            raise ValueError('QDRANT_URL is set. Also set '+' and '.join(missing)
+                             +', or unset QDRANT_URL for keyword search')
         self.client = client
         self.base = os.environ['QDRANT_URL'].rstrip('/')+'/collections/'
         self.model = os.environ['EMBED_MODEL']
